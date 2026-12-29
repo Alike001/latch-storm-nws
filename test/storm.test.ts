@@ -17,6 +17,11 @@ describe("NWS zone names", () => {
     expect(ids("Miami-Dade County, FL")).toEqual(["FLC086"]);
   });
 
+  it("keeps city questions off marine zones", () => {
+    expect(matchZones("Boston, MA")).toBeNull(); // the city goes to the geocoder, not "Boston Harbor"
+    expect(ids("Coastal Waters from Cape Fear NC to Little River Inlet SC out 20 nm")).toEqual(["AMZ252"]);
+  });
+
   it("refuses to guess when a name exists in several states", () => {
     expect(matchZones("Simpson")).toBeNull(); // Kentucky and Mississippi both have one
   });
@@ -50,22 +55,32 @@ describe("risk score", () => {
     expect(gustScore(120)).toBe(0.95); // hurricane force
     expect(gustScore(90)).toBe(0.75); // storm
     expect(gustScore(62)).toBe(0.45); // gale
-    expect(gustScore(25)).toBe(0.13);
+    expect(gustScore(25)).toBe(0); // a breezy day is not a storm
+    expect(gustScore(45)).toBe(0.1);
     expect(gustScore(null)).toBe(0);
     expect(rainScore(120)).toBe(0.8);
     expect(rainScore(30)).toBe(0.4);
     expect(rainScore(0)).toBe(0);
+    expect(rainScore(3)).toBe(0);
   });
 
   it("takes the strongest signal and names it", () => {
     const quiet = assess([], 20, 0);
-    expect(quiet.risk_level).toBe("none");
+    expect(quiet.risk_score).toBe(0);
+    expect(quiet.risk_level).toBe("LOW");
     const windy = assess([alert("Minor", "Possible")], 95, 5);
     expect(windy.risk_score).toBe(0.75);
     expect(windy.driver).toMatch(/gusts up to 95/);
     const warned = assess([alert("Extreme", "Observed", "Immediate")], 40, 5);
-    expect(warned.risk_level).toBe("extreme");
-    expect(level(0.5)).toBe("moderate");
+    expect(warned.risk_level).toBe("SEVERE");
+    expect(level(0.5)).toBe("MODERATE");
+    expect(level(0.1)).toBe("LOW");
+  });
+
+  it("halves marine advisories for a land place, not for a marine zone", () => {
+    const smallCraft = { ...alert("Minor", "Likely"), event: "Small Craft Advisory" };
+    expect(assess([smallCraft], 30, 0).risk_score).toBe(0.18);
+    expect(assess([smallCraft], 30, 0, false).risk_score).toBe(0.35);
   });
 });
 

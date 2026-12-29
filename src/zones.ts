@@ -26,6 +26,8 @@ const TYPE_RANK: Record<string, number> = { forecast: 0, county: 1, fire: 2, coa
 
 let index: Zone[] | null = null;
 
+const WATER = /\b(waters?|harbor|harbour|bay|sound|coastal|offshore|nm|lake|strait|channel|gulf|inlet|ocean|sea)\b/;
+
 export function zones(): Zone[] {
   if (!index) {
     const raw = JSON.parse(readFileSync(new URL("../data/zones.json", import.meta.url), "utf8")) as { zones: [string, string, string, string][] };
@@ -94,11 +96,13 @@ export function matchZones(description: string): ZoneMatch | null {
     const name = (z: Zone) => strip(normalise(z.name));
     const ranked = (list: Zone[]) => list.sort((a, b) => (TYPE_RANK[a.type] ?? 9) - (TYPE_RANK[b.type] ?? 9));
 
-    let hits = ranked(pool.filter((z) => name(z) === phrase));
+    let hits = ranked(pool.filter((z) => name(z) === phrase && (WATER.test(phrase) || (z.type !== "coastal" && z.type !== "offshore"))));
     // Containment ("Fresno and Kings" inside "West Side of Fresno and Kings Counties") only when the phrase is
     // specific: a state was given or it has at least two words. A bare "London" must not become New London, CT.
-    if (hits.length === 0 && phrase.length >= 5 && (st || phrase.includes(" "))) {
-      hits = ranked(pool.filter((z) => ` ${name(z)} `.includes(` ${phrase} `)));
+    if (hits.length === 0 && phrase.length >= 5 && phrase.includes(" ")) {
+      // Marine zones only when the question is about water: "Boston, MA" is the city, not Boston Harbor.
+      const water = WATER.test(phrase);
+      hits = ranked(pool.filter((z) => (water || (z.type !== "coastal" && z.type !== "offshore")) && ` ${name(z)} `.includes(` ${phrase} `)));
       if (hits.length > 6) hits = []; // too vague to trust, e.g. "north"
     }
     if (hits.length === 0) continue;

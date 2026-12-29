@@ -58,22 +58,17 @@ input_schema:
 
 output_schema:
   type: object
-  required: [location, risk_score, risk_level, window]
+  required: [location, risk_score, risk_level, window, answer]
   properties:
     location: { type: string }
     risk_score: { type: number, minimum: 0, maximum: 1 }
-    risk_level: { type: string, enum: [none, low, moderate, high, extreme] }
-    peak_gust_kmh: { type: [number, "null"] }
-    precipitation_mm: { type: [number, "null"] }
+    risk_level: { type: string, enum: [LOW, MODERATE, HIGH, SEVERE] }
+    peak_gust_kmh: { type: number }
+    precipitation_mm: { type: number }
     window: { type: string }
-    driver: { type: string }
-    components: { type: object }
-    wind_speed_max_kmh: { type: [number, "null"] }
-    alerts: { type: array }
-    coverage: { type: string }
-    resolved: { type: object }
-    sources: { type: array }
-    served_at: { type: string }
+    alerts: { type: array, description: "NWS alerts in force: event, severity, end time" }
+    answer: { type: string, description: "The risk, the alerts and the forecast numbers in one plain sentence" }
+    source: { type: string }
 
 intent_mapping:
   STORM_ALERT_GENERAL:
@@ -90,5 +85,8 @@ intent_mapping:
       window: { path: window }
 
 semantics:
+  signal_mapping:
+    label_field: risk_level
+    reason_field: answer
   supported_intents:
     - STORM_ALERT_GENERAL

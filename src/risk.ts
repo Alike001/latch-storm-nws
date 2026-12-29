@@ -21,7 +21,9 @@ export function gustScore(kmh: number | null): number {
   if (kmh >= 75) return 0.6;
   if (kmh >= 62) return 0.45;
   if (kmh >= 50) return 0.3;
-  return Math.round((kmh / 50) * 0.25 * 100) / 100;
+  // Below 40 km/h (Beaufort 6 and under) gusts carry no storm risk; 40-50 ramps from 0 to 0.2.
+  if (kmh >= 40) return Math.round(((kmh - 40) / 10) * 0.2 * 100) / 100;
+  return 0;
 }
 
 export function rainScore(mm: number | null): number {
@@ -30,15 +32,23 @@ export function rainScore(mm: number | null): number {
   if (mm >= 50) return 0.6;
   if (mm >= 25) return 0.4;
   if (mm >= 10) return 0.2;
-  return Math.round((mm / 10) * 0.15 * 100) / 100;
+  if (mm >= 5) return Math.round(((mm - 5) / 5) * 0.15 * 100) / 100;
+  return 0;
 }
 
-export function level(score: number): "none" | "low" | "moderate" | "high" | "extreme" {
-  if (score >= 0.9) return "extreme";
-  if (score >= 0.65) return "high";
-  if (score >= 0.4) return "moderate";
-  if (score >= 0.15) return "low";
-  return "none";
+/** The intent's own grades: LOW, MODERATE, HIGH, SEVERE. */
+export function level(score: number): "LOW" | "MODERATE" | "HIGH" | "SEVERE" {
+  if (score >= 0.85) return "SEVERE";
+  if (score >= 0.6) return "HIGH";
+  if (score >= 0.3) return "MODERATE";
+  return "LOW";
+}
+
+// Marine products describe the water, not the land a city question is about.
+const MARINE = /small craft|marine|gale warning|storm warning|hurricane force wind warning|special marine|brisk wind|hazardous seas|rip current|beach hazards|high surf|coastal flood statement|low water/i;
+
+export function isMarine(alert: Alert): boolean {
+  return MARINE.test(alert.event);
 }
 
 export interface RiskBreakdown {
@@ -48,10 +58,11 @@ export interface RiskBreakdown {
   components: { alerts: number; gusts: number; precipitation: number };
 }
 
-export function assess(alerts: Alert[], gustKmh: number | null, rainMm: number | null): RiskBreakdown {
-  const top = [...alerts].sort((a, b) => alertScore(b) - alertScore(a))[0];
+export function assess(alerts: Alert[], gustKmh: number | null, rainMm: number | null, land = true): RiskBreakdown {
+  const weight = (a: Alert) => (land && isMarine(a) ? 0.5 : 1) * alertScore(a);
+  const top = [...alerts].sort((a, b) => weight(b) - weight(a))[0];
   const components = {
-    alerts: top ? alertScore(top) : 0,
+    alerts: top ? Math.round(weight(top) * 100) / 100 : 0,
     gusts: gustScore(gustKmh),
     precipitation: rainScore(rainMm),
   };

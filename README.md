@@ -18,20 +18,22 @@ City names ("Miami, Florida") and `lat,lon` go through OpenStreetMap Nominatim, 
 
 ## The score
 
-`risk_score` (0–1) is the largest of three components, and `driver` names which one won:
+`risk_score` (0–1) is the largest of three components; `answer` names the one that won (`driver` and `components` under `&detail=full`):
 
 | Component | Rule |
 |---|---|
 | Alerts | NWS severity: Extreme 0.95, Severe 0.8, Moderate 0.55, Minor 0.3. +0.05 if Observed/Likely, +0.05 if Immediate, −0.1 if only Possible |
-| Gusts | Beaufort bands: hurricane force ≥118 km/h 0.95, violent storm ≥103 0.85, storm ≥89 0.75, strong gale ≥75 0.6, gale ≥62 0.45, ≥50 0.3, lower scales down to 0 |
-| Precipitation | ≥100 mm 0.8, ≥50 0.6, ≥25 0.4, ≥10 0.2, lower scales down to 0 |
+| Gusts | Beaufort bands: hurricane force ≥118 km/h 0.95, violent storm ≥103 0.85, storm ≥89 0.75, strong gale ≥75 0.6, gale ≥62 0.45, ≥50 0.3, 40–50 ramps 0–0.2, under 40 km/h 0 |
+| Precipitation | ≥100 mm 0.8, ≥50 0.6, ≥25 0.4, ≥10 0.2, 5–10 ramps 0–0.15, under 5 mm 0 |
 
-`risk_level` bands: none < 0.15 ≤ low < 0.4 ≤ moderate < 0.65 ≤ high < 0.9 ≤ extreme.
+`risk_level` uses the intent's grades: LOW < 0.3 ≤ MODERATE < 0.6 ≤ HIGH < 0.85 ≤ SEVERE. A marine-only advisory (Small Craft, Gale Warning, …) counts half for a land place. City names never match marine zones unless the question names water ("harbor", "coastal waters", …).
+
+The default answer is short: the intent's fields, the alerts, the source and one plain sentence in `answer`. Add `&detail=full` for the components, raw alerts and every source URL.
 
 ## Try it
 
 ```bash
-curl -s "https://latch-storm-nws.vercel.app/storm?location=Boise%20Mountains%20area%20of%20Idaho" | jq '{location, risk_score, risk_level, driver, alerts: [.alerts[].event]}'
+curl -s "https://latch-storm-nws.vercel.app/storm?location=Boise%20Mountains%20area%20of%20Idaho" | jq '{location, risk_score, risk_level, answer}'
 curl -s "https://latch-storm-nws.vercel.app/storm?location=Miami,%20Florida&window_hours=48" | jq
 ```
 

@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { type Alert, alertsForPoint, alertsForZones, getJson, gridForecast, StormError, USER_AGENT, zoneCentre } from "./nws.js";
-import { assess, gustScore } from "./risk.js";
+import { assess, gustScore, level } from "./risk.js";
 import { matchZones, normalise, splitState, type Zone } from "./zones.js";
 
 export const ABOUT = {
@@ -41,6 +41,7 @@ export function parseWindow(raw: string | null): number {
 
 interface Place {
   name: string;
+  short?: string;
   lat: number;
   lon: number;
   country: string;
@@ -48,6 +49,11 @@ interface Place {
 }
 
 let lastGeocode = 0;
+
+/** "Miami, Florida, United States" rather than every administrative level OpenStreetMap knows. */
+function shortPlace(p: Place): string {
+  return p.short ?? p.name;
+}
 const geocoded = new Map<string, Place | null>();
 
 async function geocode(query: string): Promise<Place | null> {
@@ -65,7 +71,7 @@ async function geocode(query: string): Promise<Place | null> {
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastGeocode = Date.now();
   const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&accept-language=en&q=${encodeURIComponent(query)}`;
-  let hits: { display_name: string; lat: string; lon: string; address?: { country_code?: string } }[];
+  let hits: { name?: string; display_name: string; lat: string; lon: string; address?: Record<string, string> }[];
   try {
     const response = await fetch(url, { headers: { "user-agent": USER_AGENT }, signal: AbortSignal.timeout(8000) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -74,7 +80,13 @@ async function geocode(query: string): Promise<Place | null> {
     throw new StormError(502, "geocoder_unreachable", `OpenStreetMap Nominatim did not answer (${(error as Error).message})`);
   }
   const hit = hits[0];
-  const place = hit ? { name: hit.display_name, lat: Number(hit.lat), lon: Number(hit.lon), country: hit.address?.country_code ?? "", how: "OpenStreetMap Nominatim" } : null;
+  const a = hit?.address ?? {};
+  const short = hit
+    ? [a.city ?? a.town ?? a.village ?? a.municipality ?? a.county ?? hit.name ?? hit.display_name.split(",")[0], a.country_code === "us" ? a.state : undefined, a.country]
+        .filter((part, i, all) => part && all.indexOf(part) === i)
+        .join(", ")
+    : "";
+  const place = hit ? { name: hit.display_name, short, lat: Number(hit.lat), lon: Number(hit.lon), country: a.country_code ?? "", how: "OpenStreetMap Nominatim" } : null;
   geocoded.set(key, place);
   return place;
 }
@@ -186,28 +198,35 @@ export async function handle(req: IncomingMessage, res: ServerResponse): Promise
       resolved = { how: p.how, name: p.name, lat: p.lat, lon: p.lon, country: p.country || null };
     }
 
-    const risk = assess(alerts, gust, rain);
+    // A matched marine zone is a question about the water; anything else is about land.
+    const land = !(zoneMatch && zoneMatch.zones.every((z) => z.type === "coastal" || z.type === "offshore"));
+    const risk = assess(alerts, gust, rain, land);
     // Outside the US with no gusts published, sustained wind stands in at a lower weight (gusts run higher).
     if (gust === null && wind !== null) {
       const sustained = Math.round(gustScore(wind * 1.0) * 0.9 * 100) / 100;
-      if (sustained > risk.risk_score) Object.assign(risk, assess([], wind, rain), { risk_score: sustained, driver: `forecast sustained wind up to ${wind} km/h (no gust forecast published)` });
+      if (sustained > risk.risk_score) {
+        Object.assign(risk, { risk_score: sustained, risk_level: level(sustained), driver: `forecast sustained wind up to ${wind} km/h (no gust forecast published)` });
+      }
     }
 
-    const body = {
-      location: zoneMatch ? zoneMatch.zones.map((z) => `${z.name}, ${z.state}`).join("; ") : (place as Place).name,
+    const where = zoneMatch ? zoneMatch.zones.map((z) => (z.state ? `${z.name}, ${z.state}` : z.name)).join("; ") : shortPlace(place as Place);
+    const alertText = alerts.length
+      ? `${alerts.length} NWS alert${alerts.length === 1 ? "" : "s"} in force: ${[...new Set(alerts.map((a) => a.event))].join(", ")}`
+      : coverage.startsWith("Outside") ? "No official alert feed covers this place" : "No NWS alerts in force";
+    const numbers = [gust !== null ? `peak gusts ${Math.round(gust)} km/h` : wind !== null ? `peak wind ${Math.round(wind)} km/h` : null, rain !== null ? `${rain} mm precipitation` : null].filter(Boolean);
+    const body: Record<string, unknown> = {
+      location: where,
       risk_score: risk.risk_score,
       risk_level: risk.risk_level,
-      peak_gust_kmh: gust,
-      precipitation_mm: rain,
-      window: `next ${hours} hours (${new Date(now).toISOString()} to ${new Date(end).toISOString()})`,
-      driver: risk.driver,
-      components: risk.components,
-      wind_speed_max_kmh: wind,
-      alerts: alerts.map(({ event, severity, certainty, urgency, headline, onset, ends, sender }) => ({ event, severity, certainty, urgency, headline, onset, ends, sender })),
-      coverage,
-      resolved,
-      sources,
-      served_at: new Date(now).toISOString(),
+      ...(gust !== null ? { peak_gust_kmh: Math.round(gust) } : {}),
+      ...(rain !== null ? { precipitation_mm: rain } : {}),
+      window: `${new Date(now).toISOString().slice(0, 16)}Z to ${new Date(end).toISOString().slice(0, 16)}Z (next ${hours} hours)`,
+      alerts: alerts.map((a) => ({ event: a.event, severity: a.severity, ends: a.ends })),
+      answer: `Storm risk for ${where}, next ${hours} hours: ${risk.risk_level.toLowerCase()} (${risk.risk_score}). ${alertText}${numbers.length ? `; ${numbers.join(", ")}` : ""}. Main driver: ${risk.driver}.`,
+      source: coverage.startsWith("Outside") ? "MET Norway Locationforecast (no NWS coverage)" : "US National Weather Service (api.weather.gov)",
+      ...(url.searchParams.get("detail") === "full"
+        ? { driver: risk.driver, components: risk.components, wind_speed_max_kmh: wind, alerts_full: alerts, coverage, resolved, sources, served_at: new Date(now).toISOString() }
+        : {}),
     };
     console.log(JSON.stringify({ location, score: risk.risk_score, alerts: alerts.length }));
     send(res, 200, body);
