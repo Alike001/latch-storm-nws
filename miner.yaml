@@ -1,0 +1,94 @@
+version: "1"
+kind: miner
+slug: latch-storm-nws
+protocol: generic
+name: Latch NWS Storm Alert
+description: >-
+  Storm and severe-weather risk for a place over the next hours, read from the US
+  National Weather Service: active NWS alerts for the place's forecast, county,
+  fire or marine zones, plus the peak wind gust and precipitation from the NWS
+  gridded forecast. Understands NWS zone names as alerts write them ("Boise
+  Mountains area of Idaho", "Lower Lafourche", "Santa Barbara County Central Coast
+  Beaches") through a bundled index of all 12,350 NWS zones, as well as city
+  names and lat,lon. Outside the US it scores MET Norway forecast winds and
+  precipitation and says no official alert feed was read. Returns risk_score 0-1,
+  risk_level, the driving alert or forecast value, and every alert in force.
+base_url: https://latch-storm-nws.vercel.app
+
+rate_limit_per_sec: 5
+cache_ttl_sec: 300
+circuit_threshold: 3
+circuit_cooldown_seconds: 15
+
+endpoints:
+  - path: /storm
+    external_path: /storm
+    method: GET
+    description: >-
+      Is there an active or upcoming storm, high wind or severe-weather risk at this
+      place? Returns risk_score (0-1), risk_level, peak_gust_kmh, precipitation_mm
+      and the NWS alerts in force over the window. Example: location=Boise
+      Mountains area of Idaho, window_hours=24.
+    intents:
+      - STORM_ALERT_GENERAL
+    params:
+      query:
+        required:
+          - name: location
+            type: string
+            intents: ["*"]
+            description: >-
+              The place: a city with state or country ("Miami, Florida"), an NWS
+              zone or alert area ("Lower Lafourche"; several separated by ";"), or
+              "latitude,longitude".
+        optional:
+          - name: window_hours
+            type: integer
+            intents: ["*"]
+            description: >-
+              Window to assess in hours from now, 1 to 168. Defaults to 24.
+
+input_schema:
+  type: object
+  required: [location]
+  additionalProperties: false
+  properties:
+    location: { type: string }
+    window_hours: { type: integer, minimum: 1, maximum: 168 }
+
+output_schema:
+  type: object
+  required: [location, risk_score, risk_level, window]
+  properties:
+    location: { type: string }
+    risk_score: { type: number, minimum: 0, maximum: 1 }
+    risk_level: { type: string, enum: [none, low, moderate, high, extreme] }
+    peak_gust_kmh: { type: [number, "null"] }
+    precipitation_mm: { type: [number, "null"] }
+    window: { type: string }
+    driver: { type: string }
+    components: { type: object }
+    wind_speed_max_kmh: { type: [number, "null"] }
+    alerts: { type: array }
+    coverage: { type: string }
+    resolved: { type: object }
+    sources: { type: array }
+    served_at: { type: string }
+
+intent_mapping:
+  STORM_ALERT_GENERAL:
+    endpoint: /storm
+    input:
+      location: { from: location }
+      window_hours: { from: window_hours }
+    output:
+      location: { path: location }
+      risk_score: { path: risk_score }
+      risk_level: { path: risk_level }
+      peak_gust_kmh: { path: peak_gust_kmh }
+      precipitation_mm: { path: precipitation_mm }
+      window: { path: window }
+
+semantics:
+  supported_intents:
+    - STORM_ALERT_GENERAL

@@ -1,0 +1,20 @@
+{
+  "name": "latch-storm-nws",
+  "version": "1.0.0",
+  "description": "Telegraph Miner: storm and severe-weather risk from NWS alerts and forecasts (STORM_ALERT_GENERAL)",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "22.x" },
+  "scripts": {
+    "serve": "tsx scripts/serve.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}
