@@ -77,6 +77,16 @@ npm run serve     # local server on :3000
 - MET Norway Locationforecast: CC BY 4.0.
 - Geocoding © OpenStreetMap contributors (ODbL).
 
+## On Telegraph
+
+- **Miner 7724** on the Telegraph network (Ethereum Sepolia testnet), floor price $0.01 test USDC.
+- Live endpoint: [https://latch-storm-nws.vercel.app/storm](https://latch-storm-nws.vercel.app/storm), hosted on Vercel.
+- Validation by Telegraph's own validator:
+  - `STORM_ALERT_GENERAL`: **Approved**, passed 4 of 5 graded questions; needed 3 (2026-12-29 15:32 UTC).
+  Check it yourself: `curl https://devnode.telegraphprotocol.com/api/miners/7724/validation`
+- Bought through Telegraph MCP: receipt `0xb19e6b37…a97a61`, recorded in [`evidence/part2-mcp/2026-12-31T07-15-45-260Z-miners-paid.json`](https://github.com/Alike001/latch/blob/main/evidence/part2-mcp/2026-12-31T07-15-45-260Z-miners-paid.json).
+- Part of [Latch](https://github.com/Alike001/latch), Telegraph Season II Part 2. The demo video and every Miner's results are in [`docs/PART2_SUBMISSION.md`](https://github.com/Alike001/latch/blob/main/docs/PART2_SUBMISSION.md).
+
 ## Licence
 
 Code: MIT.
